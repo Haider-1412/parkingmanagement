@@ -214,10 +214,24 @@ export function createPreviewData() {
       if (method === "DELETE") facility.operators = facility.operators.filter((operator) => operator.id !== item);
       return { operators: [...facility.operators] };
     } else if (action === "report") {
-      return { reservations: 154, occupied_now: 12, occupied_hours: 388, completed_sessions: 127,
-        collected_revenue: 48520, visits_by_day: [14, 19, 12, 24, 22, 27, 9].map((count, i) => ({
-          date: timeAt(i - 6, "12:00").slice(0, 10), count,
-        })) };
+      const first = filters.get("first");
+      const last = filters.get("last");
+      const start = Date.parse(first + "T00:00:00Z");
+      const days = Math.round((Date.parse(last + "T00:00:00Z") - start) / 86400000) + 1;
+      if (days < 1) throw new Error("End date must be on or after start date");
+      const period = (from) => {
+        const visits_by_day = Array.from({ length: days }, (_, index) => {
+          const timestamp = from + index * 86400000;
+          const day = Math.floor(timestamp / 86400000);
+          return { date: new Date(timestamp).toISOString().slice(0, 10), count: [14, 19, 12, 24, 22, 27, 9][((day % 7) + 7) % 7] + ((day % 3) + 3) % 3 };
+        });
+        const revenue_by_day = visits_by_day.map(({ date, count }) => ({ date, amount: (count * facility.hourly_rate * 2.25).toFixed(2) }));
+        const completed_sessions = visits_by_day.reduce((total, day) => total + day.count, 0);
+        return { first: visits_by_day[0].date, last: visits_by_day.at(-1).date,
+          reservations: completed_sessions + days * 3, occupied_hours: completed_sessions * 2.25, completed_sessions,
+          collected_revenue: revenue_by_day.reduce((total, day) => total + Number(day.amount), 0).toFixed(2), visits_by_day, revenue_by_day };
+      };
+      return { ...period(start), occupied_now: 12, as_of: new Date().toISOString(), previous_period: period(start - days * 86400000) };
     } else if (method === "PUT") {
       Object.assign(facility, body);
     }

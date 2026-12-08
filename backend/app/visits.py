@@ -184,17 +184,31 @@ def reschedule(db, booking_id, payload):
 def report_for(db, facility_id, first: date, last: date):
     if last < first:
         raise HTTPException(422, "End date must be on or after start date")
-    start = datetime.combine(first, time.min, PKT)
-    end = datetime.combine(last + timedelta(days=1), time.min, PKT)
+    try:
+        previous_first = first - timedelta(days=(last - first).days + 1)
+        end_day = last + timedelta(days=1)
+    except OverflowError:
+        raise HTTPException(422, "Choose dates with a valid preceding comparison period")
     now = datetime.now(timezone.utc)
-    records = db.scalars(select(Reservation).join(Slot).where(Slot.facility_id == facility_id))
-    booked = live = completed = 0
+    records = list(db.scalars(select(Reservation).join(Slot).where(Slot.facility_id == facility_id)))
+    current = summarize_period(records, first, end_day, now)
+    previous = summarize_period(records, previous_first, first, now)
+    return {
+        **current, "occupied_now": sum(booking.status == "checked_in" for booking in records),
+        "as_of": now, "previous_period": previous,
+    }
+
+
+def summarize_period(records, first, end_day, now):
+    start = datetime.combine(first, time.min, PKT)
+    end = datetime.combine(end_day, time.min, PKT)
+    booked = completed = 0
     occupied_seconds = 0.0
     revenue = Decimal("0.00")
     visits_by_day = Counter()
+    revenue_by_day = Counter()
     for booking in records:
         booked += int(start <= booking.starts_at < end)
-        live += int(booking.status == "checked_in")
         if booking.checked_in_at:
             left = max(start, booking.checked_in_at)
             right = min(end, booking.checked_out_at or now)
@@ -204,8 +218,12 @@ def report_for(db, facility_id, first: date, last: date):
             visits_by_day[booking.checked_out_at.astimezone(PKT).date()] += 1
         if booking.paid_at and start <= booking.paid_at < end:
             revenue += booking.charge
+            revenue_by_day[booking.paid_at.astimezone(PKT).date()] += booking.charge
+    days = [first + timedelta(days=offset) for offset in range((end_day - first).days)]
     return {
-        "reservations": booked, "occupied_now": live, "completed_sessions": completed,
+        "first": first, "last": end_day - timedelta(days=1),
+        "reservations": booked, "completed_sessions": completed,
         "occupied_hours": round(occupied_seconds / 3600, 2), "collected_revenue": str(revenue),
-        "visits_by_day": [{"date": day, "count": count} for day, count in sorted(visits_by_day.items())],
+        "visits_by_day": [{"date": day, "count": visits_by_day[day]} for day in days],
+        "revenue_by_day": [{"date": day, "amount": str(revenue_by_day.get(day, Decimal("0.00")))} for day in days],
     }
