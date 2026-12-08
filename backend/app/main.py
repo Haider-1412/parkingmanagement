@@ -8,7 +8,7 @@ from fastapi import Depends, FastAPI, HTTPException, Response
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, StringConstraints
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
@@ -368,6 +368,26 @@ def update_facility(facility_id: UUID, payload: FacilityInput, profile: CurrentP
         setattr(facility, field, value)
     db.commit()
     return facility_layout(db, facility)
+
+
+class FacilityRemovalInput(BaseModel):
+    confirmation_name: str
+
+
+@app.delete("/api/facility-manager/facilities/{facility_id}", status_code=204)
+def remove_facility(facility_id: UUID, payload: FacilityRemovalInput, profile: CurrentProfile, db: Database):
+    facility = owned_facility(db, profile, facility_id, lock=True)
+    if payload.confirmation_name != facility.name:
+        raise HTTPException(422, "Type the facility name exactly to confirm removal")
+    # Booking and visit writers lock slots too. Wait for them before checking history.
+    list(db.scalars(select(Slot).where(Slot.facility_id == facility_id).order_by(Slot.id).with_for_update()))
+    if db.scalar(select(Reservation.id).join(Slot).where(Slot.facility_id == facility_id).limit(1)):
+        raise HTTPException(409, "This facility has booking history and cannot be removed. Reservation and payment records must be preserved.")
+    db.execute(delete(Slot).where(Slot.facility_id == facility_id))
+    # Maintenance windows and operator assignments have database cascade rules.
+    db.delete(facility)
+    db.commit()
+    return Response(status_code=204)
 
 
 @app.put("/api/facility-manager/facilities/{facility_id}/layout")

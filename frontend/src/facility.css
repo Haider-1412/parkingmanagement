@@ -9,6 +9,13 @@
 .facility-form > label, .closure-form > label { flex: 1 1 12rem; }
 .manager-facilities li { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .7rem; }
 .manager-facilities { margin-top: .75rem; }
+.facility-inline-details { flex: 0 0 100%; min-width: 0; border-top: 1px solid var(--line); padding-top: 1rem; }
+.facility-options { margin-top: 1.25rem; border-top: 1px solid var(--line); padding-top: .85rem; }
+.facility-options summary { cursor: pointer; color: var(--muted); font-size: .85rem; width: fit-content; }
+.facility-removal { margin-top: .85rem; padding: 1rem; border: 1px solid var(--closed-border); border-radius: .65rem; }
+.facility-removal p { margin: .5rem 0 .85rem; color: var(--muted); max-width: 65ch; font-size: .85rem; }
+.facility-removal form { display: grid; gap: .85rem; max-width: 36rem; }
+.facility-remove-confirm { background: #78392c; color: #fff; border-color: #78392c; }
 .manager-facility-picker { max-width: 22rem; margin-bottom: 1rem; }
 .layout-toolbar { margin-block: .85rem; }
 .layout-toolbar [draggable="true"] { cursor: grab; }

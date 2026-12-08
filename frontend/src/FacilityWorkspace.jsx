@@ -48,6 +48,32 @@ function FacilityForm({ facility = emptyFacility, busy, onSave }) {
   </form>;
 }
 
+function FacilityRemoval({ facility, busy, onRemove }) {
+  const [confirming, setConfirming] = useState(false);
+  const [name, setName] = useState("");
+  return <details className="facility-options" onToggle={(event) => {
+    if (!event.currentTarget.open) { setConfirming(false); setName(""); }
+  }}>
+    <summary>Facility options</summary>
+    <div className="facility-removal">
+      <h3>Remove facility</h3>
+      <p>Only facilities with no booking history can be removed. Removal permanently deletes the facility, its layout, maintenance closures, and operator assignments. Operator accounts are kept.</p>
+      {!confirming ? <button type="button" disabled={busy} onClick={() => setConfirming(true)}>Remove this facility…</button>
+        : <form onSubmit={(event) => {
+          event.preventDefault();
+          if (name === facility.name && !busy) onRemove(facility, name);
+        }}>
+          <label>Type “{facility.name}” to confirm<input autoFocus value={name} autoComplete="off" disabled={busy}
+            onChange={(event) => setName(event.target.value)} /></label>
+          <div className="facility-actions">
+            <button type="button" disabled={busy} onClick={() => { setConfirming(false); setName(""); }}>Cancel removal</button>
+            <button className="facility-remove-confirm" disabled={busy || name !== facility.name}>Permanently remove facility</button>
+          </div>
+        </form>}
+    </div>
+  </details>;
+}
+
 function LayoutEditor({ facility, busy, onSaveLayout, onAddClosure, onRemoveClosure }) {
   const [spots, setSpots] = useState(facility.spots);
   const [buildings, setBuildings] = useState(facility.buildings);
@@ -231,6 +257,7 @@ export default function FacilityWorkspace({ initialFacilities, request, onSignOu
   const [facilities, setFacilities] = useState(initialFacilities);
   const [current, setCurrent] = useState(null);
   const [creating, setCreating] = useState(false);
+  const [editingId, setEditingId] = useState(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [failure, setFailure] = useState("");
@@ -281,15 +308,34 @@ export default function FacilityWorkspace({ initialFacilities, request, onSignOu
     }, "", true);
   }
 
+  async function removeFacility(facility, confirmationName) {
+    if (busy) return;
+    setBusy(true);
+    setMessage("");
+    setFailure("");
+    try {
+      await request(facilitiesPath + "/" + facility.id, "DELETE", { confirmation_name: confirmationName });
+      setFacilities((items) => items.filter((item) => item.id !== facility.id));
+      setCurrent((selected) => selected?.id === facility.id ? null : selected);
+      setEditingId(null);
+      setMessage(facility.name + " removed.");
+    } catch (error) {
+      setFailure(error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return <WorkspaceShell role="Facility manager" items={pages} page={page} onNavigate={navigate} onSignOut={onSignOut}>
     <section className="facility-workspace">
       {page === "home" ? <FacilitySales facilities={facilities} request={request} onAddFacility={() => {
+        setEditingId(null);
         setCreating(true);
         navigate("facilities");
       }} /> : <>
       <PageHeading title={pages.find(({ id }) => id === page).label}
         action={page === "facilities" && <button disabled={busy} className="primary"
-          onClick={() => setCreating(!creating)}>{creating ? "Cancel" : "Add facility"}</button>} />
+          onClick={() => { setEditingId(null); setCreating(!creating); }}>{creating ? "Cancel" : "Add facility"}</button>} />
       {message && <p className="facility-feedback" role="status">{message}</p>}
       {failure && <p className="facility-feedback error" role="alert">{failure}</p>}
       {page === "facilities" && <>
@@ -302,16 +348,20 @@ export default function FacilityWorkspace({ initialFacilities, request, onSignOu
               <div><strong>{facility.name}</strong><p>{facility.address}</p></div>
             </div>
             <div className="facility-actions"><strong>PKR {facility.hourly_rate}/hr</strong>
-              <button type="button" disabled={busy} onClick={() => chooseFacility(facility.id)}>Edit details</button>
+              <button type="button" disabled={busy} aria-expanded={editingId === facility.id}
+                aria-controls={"facility-details-" + facility.id}
+                onClick={() => { setEditingId(editingId === facility.id ? null : facility.id); setCreating(false); setMessage(""); setFailure(""); }}>
+                {editingId === facility.id ? "Close details" : "Edit details"}</button>
               <button type="button" disabled={busy} onClick={() => chooseFacility(facility.id, "layout")}>Layout</button>
             </div>
+            {editingId === facility.id && <div className="facility-inline-details" id={"facility-details-" + facility.id}>
+              <h2>Edit {facility.name}</h2>
+              <FacilityForm facility={facility} busy={busy} onSave={(body) =>
+                perform(() => request(facilitiesPath + "/" + facility.id, "PUT", body), "Facility details saved.")} />
+              <FacilityRemoval key={facility.name} facility={facility} busy={busy} onRemove={removeFacility} />
+            </div>}
           </li>)}</ul>}
         {!creating && !facilities.length && <p>No facilities yet.</p>}
-        {current && !creating && <div className="panel">
-          <h2>{current.name}</h2>
-          <FacilityForm key={current.id} facility={current} busy={busy} onSave={(body) =>
-            perform(() => request(path, "PUT", body), "Facility details saved.")} />
-        </div>}
       </>}
       {page !== "facilities" && (facilities.length ? <Dropdown label="Facility" className="manager-facility-picker"
         value={current?.id || ""} disabled={busy} onChange={(id) => chooseFacility(id)}

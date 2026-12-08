@@ -188,6 +188,14 @@ export function createPreviewData() {
       return snapshot(record);
     }
     if (!facility) throw new Error("Facility not found.");
+    if (!action && method === "DELETE") {
+      if (body?.confirmation_name !== facility.name) throw new Error("Type the facility name exactly to confirm removal");
+      if (bookings.some((booking) => booking.facility_id === facility.id)) {
+        throw new Error("This facility has booking history and cannot be removed. Reservation and payment records must be preserved.");
+      }
+      facilities.splice(facilities.findIndex((item) => item.id === facility.id), 1);
+      return null;
+    }
     if (action === "availability") {
       return { buildings: facility.buildings, closed: false, spots: facility.spots.map((spot) => {
         const conflict = bookings.find((entry) => entry.slot_id === spot.id &&
