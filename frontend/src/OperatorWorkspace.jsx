@@ -3,6 +3,7 @@ import { localDateTime, visitTime, Receipt } from "./VisitDetails.jsx";
 import { PageHeading, WorkspaceIcon, WorkspaceShell } from "./WorkspaceShell.jsx";
 import Dropdown from "./Dropdown.jsx";
 import ParkingLoader from "./ParkingLoader.jsx";
+import OperatorScan from "./OperatorScan.jsx";
 import { useLiveData } from "./useLiveData.js";
 import "./dashboard.css";
 import { checkInDeadline, effectiveStatus, queueDeadline } from "./operatorQueue.js";
@@ -24,6 +25,7 @@ function showDialog(dialog) {
 export default function OperatorWorkspace({ facilities, request, onSignOut }) {
   const [processing, setProcessing] = useState(null);
   const [editing, setEditing] = useState(null);
+  const [scanning, setScanning] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -135,7 +137,14 @@ export default function OperatorWorkspace({ facilities, request, onSignOut }) {
 
   return <WorkspaceShell role="Parking operator" items={pages} page="reservations" onSignOut={onSignOut}>
     <section className="driver-workspace">
-    <PageHeading title="Reservations" />
+    <PageHeading title="Reservations" action={<button type="button" className="primary"
+      disabled={busy || !facilities.length} onClick={() => {
+        setError("");
+        setNotice("");
+        setScanning(true);
+      }}>Scan booking QR</button>} />
+    {scanning && <OperatorScan facilities={facilities} request={request} setBusy={setBusy}
+      onSuccess={setNotice} onClose={() => setScanning(false)} />}
     <div className="dashboard-metrics operator-summary" aria-label="Live parking totals">
       <button type="button" className="panel hover-card dashboard-metric metric-filter metric-feature"
         aria-pressed={selectedStatus === "confirmed"} disabled={!stats || busy} onClick={() => filterByMetric("confirmed")}>

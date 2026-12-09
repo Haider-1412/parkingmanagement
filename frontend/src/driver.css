@@ -282,6 +282,24 @@
 }
 .operator-processing::backdrop { background: #18292366; }
 .dialog-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .6rem; }
+.operator-scan-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: .6rem;
+  margin-top: .8rem;
+}
+.operator-scan-controls > :first-child { flex: 1 1 14rem; min-width: 0; }
+.operator-scan-video {
+  display: block;
+  width: 100%;
+  max-height: 35vh;
+  margin-top: .55rem;
+  background: #182923;
+  border-radius: .6rem;
+}
+.operator-scan .driver-feedback { color: var(--open-text); }
+.operator-scan .driver-feedback.error { color: var(--closed-text); }
 .booking-steps {
   display: flex;
   align-items: center;

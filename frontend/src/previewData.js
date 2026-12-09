@@ -1,5 +1,5 @@
 import { effectiveStatus } from "./operatorQueue.js";
-import { localDateTime } from "./VisitDetails.jsx";
+import { localDateTime, visitTime } from "./VisitDetails.jsx";
 
 const iso = (dateTime) => dateTime + ":00+05:00";
 const timeAt = (days, time) => localDateTime(new Date(Date.now() + days * 86400000)).slice(0, 10) + "T" + time;
@@ -88,6 +88,31 @@ export function createPreviewData() {
     return { ...booking, status, can_cancel: status === "confirmed" && Date.parse(booking.starts_at) > Date.now() };
   }
 
+  function checkIn(booking, facility) {
+    const now = Date.now();
+    const status = effectiveStatus(booking, now);
+    const messages = {
+      checked_in: "This booking is already checked in",
+      completed: "This booking has already been completed",
+      cancelled: "This booking was cancelled",
+      no_show: "The check-in deadline passed. This booking is a no-show",
+    };
+    if (status !== "confirmed") throw new Error(messages[status]);
+    if (now < Date.parse(booking.starts_at)) {
+      throw new Error(`Too early to check in. Check-in opens on ${visitTime(booking.starts_at)} PKT`);
+    }
+    if (!facility.spots.some((spot) => spot.id === booking.slot_id) || bookings.some((entry) =>
+      entry.slot_id === booking.slot_id && entry.status === "checked_in")) {
+      throw new Error("This space is unavailable or still occupied");
+    }
+    if (facility.maintenance.some((window) => window.slot_id === booking.slot_id &&
+      Date.parse(window.starts_at) <= now && now < Date.parse(window.ends_at))) {
+      throw new Error("This space is closed for maintenance");
+    }
+    Object.assign(booking, { status: "checked_in", checked_in_at: new Date(now).toISOString(), visit_rate: facility.hourly_rate });
+    return bookingResponse(booking);
+  }
+
   function driverProfile() {
     const strikes = bookings.filter((booking) => effectiveStatus(booking, Date.now()) === "no_show")
       .map((booking) => {
@@ -136,6 +161,17 @@ export function createPreviewData() {
     }
     if (role === "driver" && collection === "profile" && method === "GET") return driverProfile();
     if (collection === "bookings") {
+      if (role === "operator" && method === "POST" && id === "scan-check-in") {
+        const currentFacility = facilities.find((record) => record.id === body.facility_id);
+        if (!currentFacility) throw new Error("Facility not found");
+        const reference = body.reference.trim().toUpperCase();
+        const scanned = bookings.find((record) => record.reference === reference);
+        if (!scanned) throw new Error("Booking not found. Check the QR code or booking reference");
+        if (scanned.facility_id !== currentFacility.id) {
+          throw new Error("Wrong facility. Ask the driver to check the facility on their reservation");
+        }
+        return checkIn(scanned, currentFacility);
+      }
       if (role === "driver" && method === "GET" && !id) return { bookings: bookings.map(bookingResponse) };
       if (role === "driver" && method === "POST" && !id) {
         const owner = facilities.find((record) => record.spots.some((spot) => spot.id === body.slot_id));
@@ -164,6 +200,9 @@ export function createPreviewData() {
         ) };
       }
       if (!booking) throw new Error("Reservation not found.");
+      if (role === "operator" && method === "POST" && action === "check-in") {
+        return checkIn(booking, facilities.find((record) => record.id === booking.facility_id));
+      }
       if (effectiveStatus(booking, Date.now()) === "no_show") throw new Error("This booking is a no-show.");
       if (method === "PUT") {
         if (Date.parse(body.starts_at) >= Date.parse(body.ends_at)) throw new Error("Departure must be later than arrival.");
@@ -177,8 +216,7 @@ export function createPreviewData() {
         booking.payment = "completed";
         booking.paid_at ||= new Date().toISOString();
       } else {
-        booking.status = { cancel: "cancelled", "check-in": "checked_in", "no-show": "no_show" }[action];
-        if (action === "check-in") booking.checked_in_at = new Date().toISOString();
+        booking.status = { cancel: "cancelled", "no-show": "no_show" }[action];
       }
       return bookingResponse(booking);
     }

@@ -1,10 +1,11 @@
 from collections import Counter
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import HTTPException
+from pydantic import BaseModel, StringConstraints
 from sqlalchemy import func, or_, select
 
 from .booking import (
@@ -12,13 +13,32 @@ from .booking import (
     expired_confirmations, unavailable_slots, within_hours,
 )
 from .models import Facility, MaintenanceWindow, Reservation, Slot, Vehicle
-from .staff import assigned_facilities
+from .staff import assigned_facilities, require_assignment
 
 VisitAction = Literal["cancel", "no-show", "check-in", "check-out", "record-payment"]
 
 
 class RescheduleInput(BookingWindow):
     slot_id: UUID
+
+
+class ScanCheckInInput(BaseModel):
+    facility_id: UUID
+    reference: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=12,
+                                               pattern=r"^[A-Za-z0-9-]+$")]
+
+
+def scan_check_in(db, operator_id, payload):
+    require_assignment(db, operator_id, payload.facility_id, lock=True)
+    match = db.execute(select(Reservation.id, Slot.facility_id).join(Slot).where(
+        Reservation.reference == payload.reference.upper(),
+    )).one_or_none()
+    if match is None:
+        raise HTTPException(404, "Booking not found. Check the QR code or booking reference")
+    booking_id, facility_id = match
+    if facility_id != payload.facility_id:
+        raise HTTPException(409, "Wrong facility. Ask the driver to check the facility on their reservation")
+    return visit_action(db, booking_id, "check-in")
 
 
 def operator_bookings(db, operator_id, facility_id=None, day=None, status=None, reference=None, search=None, active=False):
@@ -127,8 +147,9 @@ def visit_action(db, booking_id, action: VisitAction, now=None):
             raise HTTPException(409, "It is too early to mark this booking as a no-show")
         booking.status = "no_show"
     elif action == "check-in" and booking.status == "confirmed":
-        if not booking.starts_at <= now < deadline:
-            raise HTTPException(409, "Check-in is available during the booked time window")
+        if now < booking.starts_at:
+            arrival = booking.starts_at.astimezone(PKT).strftime("%d %b %Y at %H:%M")
+            raise HTTPException(409, f"Too early to check in. Check-in opens on {arrival} PKT")
         if slot.grid_row is None or db.scalar(select(Reservation.id).where(
             Reservation.slot_id == slot.id, Reservation.status == "checked_in",
         ).limit(1)):
@@ -142,6 +163,14 @@ def visit_action(db, booking_id, action: VisitAction, now=None):
         booking.status = "checked_in"
         booking.checked_in_at = now
         booking.visit_rate = facility.hourly_rate
+    elif action == "check-in":
+        messages = {
+            "checked_in": "This booking is already checked in",
+            "completed": "This booking has already been completed",
+            "cancelled": "This booking was cancelled",
+            "no_show": "The check-in deadline passed. This booking is a no-show",
+        }
+        raise HTTPException(409, messages.get(booking.status, "This booking is unavailable for check-in"))
     elif action == "check-out" and booking.status == "checked_in":
         elapsed = Decimal(str((now - booking.checked_in_at).total_seconds()))
         if elapsed < 0:

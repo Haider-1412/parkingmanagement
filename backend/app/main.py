@@ -27,8 +27,8 @@ from .staff import (
     require_booking_assignment,
 )
 from .visits import (
-    RescheduleInput, VisitAction, facility_sales_today, operator_bookings, operator_dashboard,
-    report_for, reschedule, visit_action,
+    RescheduleInput, ScanCheckInInput, VisitAction, facility_sales_today, operator_bookings, operator_dashboard,
+    report_for, reschedule, scan_check_in, visit_action,
 )
 
 app = FastAPI(title="Stasio")
@@ -303,6 +303,12 @@ def reschedule_booking(booking_id: UUID, payload: RescheduleInput, profile: Curr
     require_role(profile, "operator")
     require_booking_assignment(db, profile.id, booking_id)
     return reschedule(db, booking_id, payload)
+
+
+@app.post("/api/operator/bookings/scan-check-in")
+def scan_booking(payload: ScanCheckInInput, profile: CurrentProfile, db: Database):
+    require_role(profile, "operator")
+    return scan_check_in(db, profile.id, payload)
 
 
 @app.post("/api/operator/bookings/{booking_id}/{action}")
