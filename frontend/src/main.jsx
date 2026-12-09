@@ -97,6 +97,14 @@ function SignIn() {
             options: { data: { signup_role: fields.get("role"), username: fields.get("username") } },
           })
         : await auth.signInWithPassword(credentials);
+      if (registering && (
+        result.error?.code === "user_already_exists" ||
+        result.error?.code === "email_exists" ||
+        (!result.error && !result.data.session && result.data.user?.identities?.length === 0)
+      )) {
+        setMessage("An account with this email already exists. Please sign in.");
+        return;
+      }
       if (result.error) throw result.error;
       if (registering && !result.data.session) {
         setMessage("Check your email to confirm your account, then sign in.");
