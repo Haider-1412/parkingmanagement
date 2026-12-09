@@ -74,13 +74,12 @@ function FacilityRemoval({ facility, busy, onRemove }) {
   </details>;
 }
 
-function LayoutEditor({ facility, busy, onSaveLayout, onAddClosure, onRemoveClosure }) {
+function LayoutEditor({ facility, busy, dirty, setDirty, onSaveLayout, onAddClosure, onRemoveClosure }) {
   const [spots, setSpots] = useState(facility.spots);
   const [buildings, setBuildings] = useState(facility.buildings);
   const [tool, setTool] = useState(null);
   const [selected, setSelected] = useState(null);
   const [dragging, setDragging] = useState(null);
-  const [dirty, setDirty] = useState(false);
   const [fit, setFit] = useState(false);
   const layoutScroll = useRef(null);
   const tiles = new Map(buildings.map((block) => [cellKey(block), { kind: buildingTool, cell: block }]));
@@ -96,7 +95,7 @@ function LayoutEditor({ facility, busy, onSaveLayout, onAddClosure, onRemoveClos
     setSpots(facility.spots);
     setBuildings(facility.buildings);
     setDirty(false);
-  }, [facility.spots, facility.buildings]);
+  }, [facility.spots, facility.buildings, setDirty]);
 
   function place(kind, target, source) {
     const targetKey = cellKey(target);
@@ -261,16 +260,23 @@ export default function FacilityWorkspace({ initialFacilities, username, request
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [failure, setFailure] = useState("");
+  const [dirty, setDirty] = useState(false);
+  const [layoutChanged, setLayoutChanged] = useState(false);
   const path = current ? facilitiesPath + "/" + current.id : facilitiesPath;
+
+  function allowDiscard() {
+    return !dirty || window.confirm("Discard your unsaved layout changes?");
+  }
 
   async function perform(action, success, refreshLayout = false) {
     setBusy(true);
     setMessage("");
     setFailure("");
+    setLayoutChanged(false);
     try {
       const record = await action();
       setCurrent((previous) => !refreshLayout && previous?.id === record.id
-        ? { ...record, spots: previous.spots, buildings: previous.buildings }
+        ? { ...record, spots: previous.spots, buildings: previous.buildings, layout_revision: previous.layout_revision }
         : record);
       setCreating(false);
       setFacilities((previous) => [...previous.filter((item) => item.id !== record.id), record]
@@ -278,6 +284,7 @@ export default function FacilityWorkspace({ initialFacilities, username, request
       if (success) setMessage(success);
     } catch (error) {
       setFailure(error.message);
+      setLayoutChanged(error.code === "layout_changed");
     } finally {
       setBusy(false);
     }
@@ -287,18 +294,23 @@ export default function FacilityWorkspace({ initialFacilities, username, request
     if (busy || next === page) return;
     setMessage("");
     setFailure("");
+    setLayoutChanged(false);
     setPage(next);
   }
 
-  function chooseFacility(id, next = page) {
-    if (current?.id === id) {
+  function chooseFacility(id, next = page, reload = false) {
+    if (busy) return;
+    if (current?.id === id && !reload) {
       navigate(next);
       return;
     }
+    if (!allowDiscard()) return;
     if (!id) {
       setCurrent(null);
+      setDirty(false);
       setFailure("");
       setMessage("");
+      setLayoutChanged(false);
       return;
     }
     perform(async () => {
@@ -310,6 +322,7 @@ export default function FacilityWorkspace({ initialFacilities, username, request
 
   async function removeFacility(facility, confirmationName) {
     if (busy) return;
+    if (current?.id === facility.id && !allowDiscard()) return;
     setBusy(true);
     setMessage("");
     setFailure("");
@@ -317,6 +330,7 @@ export default function FacilityWorkspace({ initialFacilities, username, request
       await request(facilitiesPath + "/" + facility.id, "DELETE", { confirmation_name: confirmationName });
       setFacilities((items) => items.filter((item) => item.id !== facility.id));
       setCurrent((selected) => selected?.id === facility.id ? null : selected);
+      if (current?.id === facility.id) setDirty(false);
       setEditingId(null);
       setMessage(facility.name + " removed.");
     } catch (error) {
@@ -326,7 +340,8 @@ export default function FacilityWorkspace({ initialFacilities, username, request
     }
   }
 
-  return <WorkspaceShell role="Facility manager" username={username} items={pages} page={page} onNavigate={navigate} onSignOut={onSignOut}>
+  return <WorkspaceShell role="Facility manager" username={username} items={pages} page={page} onNavigate={navigate}
+    onSignOut={() => { if (allowDiscard()) onSignOut(); }}>
     <section className="facility-workspace">
       {page === "home" ? <FacilitySales facilities={facilities} request={request} onAddFacility={() => {
         setEditingId(null);
@@ -338,9 +353,12 @@ export default function FacilityWorkspace({ initialFacilities, username, request
           onClick={() => { setEditingId(null); setCreating(!creating); }}>{creating ? "Cancel" : "Add facility"}</button>} />
       {message && <p className="facility-feedback" role="status">{message}</p>}
       {failure && <p className="facility-feedback error" role="alert">{failure}</p>}
+      {page === "layout" && current && layoutChanged && <button type="button" disabled={busy}
+        onClick={() => chooseFacility(current.id, "layout", true)}>Reload layout</button>}
       {page === "facilities" && <>
-        {creating && <div className="panel"><h2>Register facility</h2><FacilityForm busy={busy} onSave={(body) =>
-          perform(() => request(facilitiesPath, "POST", body), "Facility registered.")} /></div>}
+        {creating && <div className="panel"><h2>Register facility</h2><FacilityForm busy={busy} onSave={(body) => {
+          if (allowDiscard()) perform(() => request(facilitiesPath, "POST", body), "Facility registered.");
+        }} /></div>}
         {facilities.length > 0 && <ul className="directory-list manager-facilities">{facilities.map((facility) =>
           <li key={facility.id} className="hover-card">
             <div className="facility-identity">
@@ -356,8 +374,11 @@ export default function FacilityWorkspace({ initialFacilities, username, request
             </div>
             {editingId === facility.id && <div className="facility-inline-details" id={"facility-details-" + facility.id}>
               <h2>Edit {facility.name}</h2>
-              <FacilityForm facility={facility} busy={busy} onSave={(body) =>
-                perform(() => request(facilitiesPath + "/" + facility.id, "PUT", body), "Facility details saved.")} />
+              <FacilityForm facility={facility} busy={busy} onSave={(body) => {
+                if (current?.id === facility.id || allowDiscard()) {
+                  perform(() => request(facilitiesPath + "/" + facility.id, "PUT", body), "Facility details saved.");
+                }
+              }} />
               <FacilityRemoval key={facility.name} facility={facility} busy={busy} onRemove={removeFacility} />
             </div>}
           </li>)}</ul>}
@@ -370,13 +391,15 @@ export default function FacilityWorkspace({ initialFacilities, username, request
       </>}
       {current && <React.Fragment key={current.id}>
         <div hidden={page !== "layout"}>
-          <LayoutEditor facility={current} busy={busy}
-            onSaveLayout={(body) => perform(() => request(path + "/layout", "PUT", body), "Layout saved.", true)}
+          <LayoutEditor facility={current} busy={busy} dirty={dirty} setDirty={setDirty}
+            onSaveLayout={(body) => perform(() => request(path + "/layout", "PUT", {
+              ...body, layout_revision: current.layout_revision,
+            }), "Layout saved.", true)}
             onAddClosure={(spotId, body) => perform(() =>
               request(path + "/spots/" + spotId + "/maintenance", "POST", body), "Closure added.")}
             onRemoveClosure={(windowId) => perform(async () => {
               await request(path + "/maintenance/" + windowId, "DELETE");
-              return request(path);
+              return { ...current, maintenance: current.maintenance.filter((window) => window.id !== windowId) };
             }, "Closure removed.")} />
         </div>
         {page === "operators" && <FacilityOperators path={path} request={request} />}

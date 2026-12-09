@@ -36,6 +36,7 @@ class SpotInput(GridCell):
 
 
 class LayoutInput(BaseModel):
+    layout_revision: str | None = None
     spots: list[SpotInput]
     buildings: list[GridCell] | None = None
 

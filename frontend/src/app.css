@@ -332,6 +332,12 @@ p + p { margin-top: .4rem; }
   button, input, select { transition: none; }
 }
 .workspace-error { display: grid; place-items: center; min-height: 100dvh; padding: 1rem; }
+.sign-out-feedback {
+  position: fixed;
+  z-index: 20;
+  inset: 4.5rem 1rem auto auto;
+  margin: 0;
+}
 .workspace-error .panel { width: min(100%, 25rem); }
 .workspace-error p { margin: .85rem 0; }
 .workspace-error .panel > div:last-child { display: flex; gap: .55rem; }

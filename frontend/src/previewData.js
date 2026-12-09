@@ -78,7 +78,7 @@ export function createPreviewData() {
   });
 
   function snapshot(facility) {
-    return { ...facility, spots: facility.spots.map((spot) => ({
+    return { ...facility, layout_revision: facility.layout_revision || "0", spots: facility.spots.map((spot) => ({
       ...spot, occupied: bookings.some((booking) => booking.slot_id === spot.id && booking.status === "checked_in"),
     })) };
   }
@@ -136,6 +136,7 @@ export function createPreviewData() {
     }
     if (role === "driver" && collection === "profile" && method === "GET") return driverProfile();
     if (collection === "bookings") {
+      if (role === "driver" && method === "GET" && !id) return { bookings: bookings.map(bookingResponse) };
       if (role === "driver" && method === "POST" && !id) {
         const owner = facilities.find((record) => record.spots.some((spot) => spot.id === body.slot_id));
         const spot = owner?.spots.find((record) => record.id === body.slot_id);
@@ -207,11 +208,21 @@ export function createPreviewData() {
     }
     if (action === "spots" && method === "GET") return { spots: facility.spots };
     if (action === "layout") {
+      if (body.layout_revision !== (facility.layout_revision || "0")) {
+        throw Object.assign(new Error("This layout changed since you opened it. Reload the layout before saving."),
+          { code: "layout_changed" });
+      }
       facility.spots = body.spots.map((spot) => ({ ...spot, id: spot.id || crypto.randomUUID() }));
       facility.buildings = body.buildings;
+      facility.layout_revision = crypto.randomUUID();
     } else if (action === "spots" && detail === "maintenance") {
       if (Date.parse(body.starts_at) >= Date.parse(body.ends_at)) throw new Error("Closure end must follow its start.");
-      facility.maintenance.push({ ...body, slot_id: item, id: crypto.randomUUID() });
+      if (facility.maintenance.some((closure) => closure.slot_id === item &&
+        Date.parse(closure.starts_at) === Date.parse(body.starts_at) &&
+        Date.parse(closure.ends_at) === Date.parse(body.ends_at))) {
+        throw new Error("This space already has a closure for those times");
+      }
+      facility.maintenance = [...facility.maintenance, { ...body, slot_id: item, id: crypto.randomUUID() }];
     } else if (action === "maintenance" && method === "DELETE") {
       facility.maintenance = facility.maintenance.filter((closure) => closure.id !== item);
     } else if (action === "operators") {
@@ -227,6 +238,7 @@ export function createPreviewData() {
       const start = Date.parse(first + "T00:00:00Z");
       const days = Math.round((Date.parse(last + "T00:00:00Z") - start) / 86400000) + 1;
       if (days < 1) throw new Error("End date must be on or after start date");
+      if (days > 366) throw new Error("Choose a report range of 366 days or fewer");
       const period = (from) => {
         const visits_by_day = Array.from({ length: days }, (_, index) => {
           const timestamp = from + index * 86400000;

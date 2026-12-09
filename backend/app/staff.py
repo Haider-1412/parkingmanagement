@@ -103,8 +103,10 @@ def add_facility_operator(db, facility_id, manager_id, payload):
     db.execute(insert(Profile).values(id=operator_id, role="operator").on_conflict_do_nothing())
     if db.get(Profile, operator_id).role != "operator":
         raise HTTPException(409, "This account has a different parking role")
-    db.execute(insert(FacilityOperator).values(
+    assigned = db.scalar(insert(FacilityOperator).values(
         facility_id=facility_id, operator_id=operator_id,
-    ).on_conflict_do_nothing())
+    ).on_conflict_do_nothing().returning(FacilityOperator.operator_id))
+    if assigned is None:
+        raise HTTPException(409, "This operator is already assigned to this facility")
     db.commit()
     return facility_staff(db, facility_id)

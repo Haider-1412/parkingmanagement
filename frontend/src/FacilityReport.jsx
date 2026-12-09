@@ -134,6 +134,7 @@ export default function FacilityReport({ path, request }) {
         </label>
         <button className="primary" disabled={busy}>{busy ? "Loading…" : "View report"}</button>
       </form>
+      <p className="report-note">Choose a date range of up to 366 days.</p>
     </div>
     {error && <p className="panel field-error" role="alert">{error} Choose View report to retry.</p>}
     {busy && <p className="panel" role="status">Loading activity, revenue, and period comparison…</p>}

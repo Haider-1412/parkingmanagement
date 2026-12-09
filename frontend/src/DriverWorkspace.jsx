@@ -74,6 +74,7 @@ export default function DriverWorkspace({ data, request, onSignOut, initialVisit
   const [arrival, setArrival] = useState(initialVisit?.arrival || "");
   const [departure, setDeparture] = useState(initialVisit?.departure || "");
   const [layout, setLayout] = useState(null);
+  const [mapNeedsRefresh, setMapNeedsRefresh] = useState(false);
   const [selected, setSelected] = useState(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -91,6 +92,9 @@ export default function DriverWorkspace({ data, request, onSignOut, initialVisit
   const focusBookings = useRef(false);
   const [savedUsername, setSavedUsername] = useState(null);
   const [now, setNow] = useState(Date.now);
+  const { data: latestBookings, error: bookingsError } = useLiveData(
+    request, api + "/bookings", page !== "bookings" || busy,
+  );
   const { data: latestProfile, error: profileError } = useLiveData(
     request, api + "/profile", (page !== "find" && page !== "profile") || busy, 30000,
   );
@@ -103,6 +107,10 @@ export default function DriverWorkspace({ data, request, onSignOut, initialVisit
   const selectedSpot = layout?.spots.find((spot) => spot.id === selected);
   const duration = (Date.parse(visit.ends_at) - Date.parse(visit.starts_at)) / 3600000;
   const estimate = facility && price.format(duration * Number(facility.hourly_rate));
+
+  useEffect(() => {
+    if (latestBookings) setBookings(latestBookings.bookings);
+  }, [latestBookings]);
 
   useEffect(() => {
     if (popup) {
@@ -129,6 +137,7 @@ export default function DriverWorkspace({ data, request, onSignOut, initialVisit
 
   function resetMap() {
     setLayout(null);
+    setMapNeedsRefresh(false);
     setSelected(null);
     setFailure(null);
     setConfirmed(null);
@@ -167,6 +176,7 @@ export default function DriverWorkspace({ data, request, onSignOut, initialVisit
   async function search() {
     const result = await request(api + "/facilities/" + facilityId + "/availability", "POST", visit);
     setLayout(result);
+    setMapNeedsRefresh(false);
     setSelected(null);
   }
 
@@ -201,7 +211,7 @@ export default function DriverWorkspace({ data, request, onSignOut, initialVisit
   }
 
   function book() {
-    if (confirmed || !selectedSpot?.available || !vehicleId || resumesAt) return;
+    if (confirmed || mapNeedsRefresh || !selectedSpot?.available || !vehicleId || resumesAt) return;
     perform(async () => {
       try {
         const booking = await request(api + "/bookings", "POST", {
@@ -217,7 +227,11 @@ export default function DriverWorkspace({ data, request, onSignOut, initialVisit
           setLayout((previous) => ({ ...previous, spots: previous.spots.map((spot) =>
             spot.id === selected ? { ...spot, available: false, status } : spot) }));
           showFailure(error.message, "reservation");
-          await search().catch(() => {});
+          try {
+            await search();
+          } catch {
+            setMapNeedsRefresh(true);
+          }
           return;
         }
         throw error;
@@ -301,11 +315,15 @@ export default function DriverWorkspace({ data, request, onSignOut, initialVisit
             </div>
             {layout.closed ? <p role="status">This facility is closed during part of the selected time.</p>
               : !layout.spots.some((spot) => spot.available) && <p role="status">No spaces are available for this time.</p>}
+            {mapNeedsRefresh && <div className="driver-feedback error">
+              <p role="status">Could not refresh availability. Refresh the map to choose another space.</p>
+              <button type="button" disabled={busy} onClick={() => perform(search, "reservation")}>Refresh map</button>
+            </div>}
             {!!(layout.spots.length || layout.buildings.length) &&
               <AvailabilityMap layout={layout} selected={selected} onSelect={(id) => {
                 setSelected(id);
                 setFailure(null);
-              }} busy={busy || !!confirmed} />}
+              }} busy={busy || mapNeedsRefresh || !!confirmed} />}
           </section>
           <section className="panel reservation-panel">{confirmed ? <>
             <h2 ref={confirmationHeading} tabIndex={-1}>Booking confirmed</h2>
@@ -329,7 +347,7 @@ export default function DriverWorkspace({ data, request, onSignOut, initialVisit
               <strong>{estimate}</strong></div>
             {failure?.target === "reservation" && <p className="driver-feedback error" ref={reservationError}
               tabIndex={-1}>{failure.text}</p>}
-            <button className="primary" type="button" disabled={busy || !!resumesAt || !selectedSpot?.available || !vehicleId}
+            <button className="primary" type="button" disabled={busy || mapNeedsRefresh || !!resumesAt || !selectedSpot?.available || !vehicleId}
               onClick={book}>{busy ? "Confirming…" : "Confirm reservation →"}</button>
           </>}</section>
         </div>
@@ -393,6 +411,9 @@ export default function DriverWorkspace({ data, request, onSignOut, initialVisit
       </>}
       {page === "bookings" && <>
         <PageHeading title="My bookings" headingRef={bookingsHeading} />
+        {bookingsError && <p className="driver-feedback error" role="alert">
+          Could not refresh your bookings. Showing the last loaded information. {bookingsError}
+        </p>}
         {bookings.length ? <ul className="driver-bookings">{bookings.map((booking) =>
           <DriverBookingCard key={booking.id} booking={booking} initiallyExpanded={openedBookingId === booking.id}
             busy={busy} cancelError={!popup && failure?.target === booking.id ? failure.text : null}

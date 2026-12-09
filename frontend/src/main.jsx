@@ -189,7 +189,7 @@ function SetUsername({ request, onSaved, onSignOut, onSkip }) {
   </section></main>;
 }
 
-function Workspace({ token, signupUsername }) {
+function Workspace({ token, signupUsername, onSignOut }) {
   const [result, setResult] = useState(null);
   const [failure, setFailure] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -208,7 +208,6 @@ function Workspace({ token, signupUsername }) {
     return () => controller.abort();
   }, [token, attempt]);
 
-  const onSignOut = () => auth.signOut();
   const request = useCallback((path, method, body) => api(path, token, undefined, method, body), [token]);
   if (failure) return <main className="workspace-error">
     <section className="panel">
@@ -242,11 +241,27 @@ function Workspace({ token, signupUsername }) {
 
 function App() {
   const [session, setSession] = useState(undefined);
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState("");
   useEffect(() => {
     if (!auth) return;
     const { data } = auth.onAuthStateChange((event, nextSession) => setSession(nextSession));
     return () => data.subscription.unsubscribe();
   }, []);
+
+  async function signOut() {
+    if (signingOut) return;
+    setSigningOut(true);
+    setSignOutError("");
+    try {
+      const { error } = await auth.signOut();
+      if (error) throw error;
+    } catch {
+      setSignOutError("Could not sign out. Please try again.");
+    } finally {
+      setSigningOut(false);
+    }
+  }
 
   if (!auth) return <main className="directory">
     <p role="alert">{import.meta.env.DEV
@@ -255,9 +270,14 @@ function App() {
   </main>;
   if (session === undefined) return <ParkingLoader fullPage label="Checking your session…" />;
   return session
-    ? <Suspense fallback={<ParkingLoader fullPage />}>
-      <Workspace key={session.user.id} token={session.access_token} signupUsername={session.user.user_metadata?.username} />
-    </Suspense>
+    ? <>
+      {signingOut && <p className="panel sign-out-feedback" role="status">Signing out…</p>}
+      {signOutError && <p className="panel sign-out-feedback" role="alert">{signOutError}</p>}
+      <Suspense fallback={<ParkingLoader fullPage />}>
+        <Workspace key={session.user.id} token={session.access_token} signupUsername={session.user.user_metadata?.username}
+          onSignOut={signOut} />
+      </Suspense>
+    </>
     : <SignIn />;
 }
 

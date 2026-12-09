@@ -184,8 +184,11 @@ def reschedule(db, booking_id, payload):
 def report_for(db, facility_id, first: date, last: date):
     if last < first:
         raise HTTPException(422, "End date must be on or after start date")
+    days = (last - first).days + 1
+    if days > 366:
+        raise HTTPException(422, "Choose a report range of 366 days or fewer")
     try:
-        previous_first = first - timedelta(days=(last - first).days + 1)
+        previous_first = first - timedelta(days=days)
         end_day = last + timedelta(days=1)
     except OverflowError:
         raise HTTPException(422, "Choose dates with a valid preceding comparison period")

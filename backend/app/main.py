@@ -1,5 +1,7 @@
+import json
 import os
 from datetime import date, datetime, timezone
+from hashlib import sha256
 from typing import Annotated
 from uuid import UUID
 
@@ -232,6 +234,12 @@ def make_booking(payload: ReservationInput, profile: CurrentProfile, db: Databas
     return reserve(db, profile.id, payload)
 
 
+@app.get("/api/driver/bookings")
+def list_driver_bookings(profile: CurrentProfile, db: Database):
+    require_role(profile, "driver")
+    return {"bookings": get_driver_bookings(db, profile.id)}
+
+
 @app.post("/api/driver/bookings/{reservation_id}/cancel")
 def cancel_booking(reservation_id: UUID, profile: CurrentProfile, db: Database):
     require_role(profile, "driver")
@@ -317,6 +325,15 @@ def spot_fields(slot: Slot):
     return {"id": slot.id, "label": slot.label, "grid_row": slot.grid_row, "grid_column": slot.grid_column}
 
 
+def layout_revision(slots, buildings):
+    def position(cell):
+        return cell["grid_row"], cell["grid_column"]
+
+    spots = sorted((spot_fields(slot) for slot in slots), key=position)
+    layout = {"spots": spots, "buildings": sorted(buildings, key=position)}
+    return sha256(json.dumps(layout, sort_keys=True, default=str).encode()).hexdigest()
+
+
 def facility_layout(db: Session, facility: Facility):
     slots = db.scalars(select(Slot).where(Slot.facility_id == facility.id, Slot.grid_row.is_not(None)).order_by(
         Slot.grid_row, Slot.grid_column,
@@ -331,6 +348,7 @@ def facility_layout(db: Session, facility: Facility):
         "id": facility.id,
         **FacilityInput.model_validate(facility, from_attributes=True).model_dump(mode="json"),
         "buildings": facility.building_cells,
+        "layout_revision": layout_revision(slots, facility.building_cells),
         "spots": [{**spot_fields(slot), "occupied": slot.id in occupied} for slot in slots],
         "maintenance": [
             {"id": window.id, "slot_id": window.slot_id, "starts_at": window.starts_at, "ends_at": window.ends_at}
@@ -421,14 +439,18 @@ def save_layout(facility_id: UUID, payload: LayoutInput, profile: CurrentProfile
         payload.validate_buildings(buildings)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
-    facility.building_cells = [cell.model_dump() for cell in buildings]
     existing = {slot.id: slot for slot in db.scalars(select(Slot).where(
         Slot.facility_id == facility.id, Slot.grid_row.is_not(None),
     ).order_by(Slot.id).with_for_update())}
+    if payload.layout_revision != layout_revision(existing.values(), facility.building_cells):
+        raise HTTPException(409, {
+            "code": "layout_changed", "message": "This layout changed since you opened it. Reload the layout before saving.",
+        })
     submitted = {spot.id for spot in payload.spots if spot.id is not None}
     if not submitted.issubset(existing):
         raise HTTPException(409, "A saved spot has changed. Reload the layout and try again.")
 
+    facility.building_cells = [cell.model_dump() for cell in buildings]
     now = datetime.now(timezone.utc)
     for slot_id in existing.keys() - submitted:
         history = db.execute(select(Reservation.status, Reservation.starts_at, Reservation.ends_at)
@@ -462,6 +484,13 @@ def add_maintenance(
     ).with_for_update())
     if slot is None:
         raise HTTPException(404, "Spot not found")
+    duplicate = db.scalar(select(MaintenanceWindow.id).where(
+        MaintenanceWindow.slot_id == spot_id,
+        MaintenanceWindow.starts_at == payload.starts_at,
+        MaintenanceWindow.ends_at == payload.ends_at,
+    ).limit(1))
+    if duplicate is not None:
+        raise HTTPException(409, "This space already has a closure for those times")
     if db.scalar(reservation_conflicts([spot_id], payload).limit(1)) or db.scalar(active_slots([spot_id], payload).limit(1)):
         raise HTTPException(409, "The closure overlaps a reservation or active visit")
     db.add(MaintenanceWindow(slot_id=slot.id, **payload.model_dump()))

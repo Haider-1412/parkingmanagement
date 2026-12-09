@@ -67,3 +67,13 @@ class TestFacilityReport(unittest.TestCase):
             with self.assertRaises(HTTPException) as caught:
                 self.report([], first, last)
             self.assertEqual(caught.exception.status_code, 422)
+
+    def test_full_leap_year_is_allowed_but_larger_reports_are_rejected(self):
+        first = date(2024, 1, 1)
+        self.assertEqual(len(self.report([], first, date(2024, 12, 31))["visits_by_day"]), 366)
+        db = Mock()
+        with self.assertRaises(HTTPException) as caught:
+            report_for(db, uuid4(), first, date(2025, 1, 1))
+        self.assertEqual(caught.exception.status_code, 422)
+        self.assertIn("366 days or fewer", caught.exception.detail)
+        db.scalars.assert_not_called()
