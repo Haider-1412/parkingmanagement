@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 from pydantic import AwareDatetime, BaseModel, StringConstraints, model_validator
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
 
 from .models import Facility, MaintenanceWindow, Reservation, Slot, Vehicle
 
@@ -152,7 +152,10 @@ def booking_query():
 
 
 def get_driver_bookings(db, driver_id):
-    rows = db.execute(booking_query().where(Reservation.driver_id == driver_id).order_by(Reservation.starts_at.desc()))
+    legacy_order = case((Reservation.created_at.is_(None), Reservation.starts_at))
+    rows = db.execute(booking_query().where(Reservation.driver_id == driver_id).order_by(
+        Reservation.created_at.desc().nulls_last(), legacy_order.desc(), Reservation.id.desc(),
+    ))
     return [booking_details(*row) for row in rows]
 
 

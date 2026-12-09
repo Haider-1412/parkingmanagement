@@ -1,12 +1,17 @@
 import unittest
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
 from fastapi import HTTPException
+from sqlalchemy import create_engine, insert, select, update
+from sqlalchemy.orm import Session
 
+from app.booking import get_driver_bookings
 from app.facility_inputs import LayoutInput, MaintenanceInput
 from app.main import add_maintenance, layout_revision, list_driver_bookings, save_layout
+from app.models import Reservation
 from app.staff import OperatorInput, add_facility_operator
 
 
@@ -23,6 +28,35 @@ class TestWorkspaceEdgeCases(unittest.TestCase):
         with patch("app.main.get_driver_bookings", return_value=bookings) as load:
             self.assertEqual(list_driver_bookings(driver, self.db), {"bookings": bookings})
         load.assert_called_once_with(self.db, driver.id)
+
+    def test_driver_order_uses_creation_time_even_after_rescheduling(self):
+        engine = create_engine("sqlite://")
+        self.addCleanup(engine.dispose)
+        driver_id = uuid4()
+        created = datetime(2026, 12, 1)
+        arrival = datetime(2026, 12, 10)
+        table = Reservation.__table__
+        with engine.begin() as connection:
+            connection.exec_driver_sql("ATTACH DATABASE ':memory:' AS parking")
+            table.create(connection)
+            records = [
+                ("older", created, arrival + timedelta(days=5)),
+                ("newer", created + timedelta(minutes=1), arrival),
+                ("legacy", None, arrival + timedelta(days=10)),
+            ]
+            connection.execute(insert(table), [
+                dict(reference=reference, driver_id=driver_id, vehicle_id=uuid4(), slot_id=uuid4(),
+                     spot_label="A1", status="confirmed", created_at=timestamp, starts_at=start,
+                     ends_at=start + timedelta(hours=1))
+                for reference, timestamp, start in records
+            ])
+            with Session(connection) as session, patch("app.booking.booking_query", return_value=select(Reservation)):
+                with patch("app.booking.booking_details", side_effect=lambda booking: booking.reference):
+                    self.assertEqual(get_driver_bookings(session, driver_id), ["newer", "older", "legacy"])
+                    session.execute(update(Reservation).where(Reservation.reference == "newer").values(
+                        starts_at=arrival + timedelta(days=20), ends_at=arrival + timedelta(days=20, hours=1),
+                    ))
+                    self.assertEqual(get_driver_bookings(session, driver_id), ["newer", "older", "legacy"])
 
     def test_stale_layout_cannot_remove_newly_added_spot(self):
         payload = LayoutInput(layout_revision=layout_revision([], []), spots=[], buildings=[])

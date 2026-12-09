@@ -108,6 +108,7 @@ class Reservation(Base):
     vehicle_id: Mapped[UUID] = mapped_column(ForeignKey("parking.vehicles.id"))
     slot_id: Mapped[UUID] = mapped_column(ForeignKey("parking.slots.id"), index=True)
     spot_label: Mapped[str] = mapped_column(String(24))
+    created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), server_default=func.clock_timestamp())
     starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     status: Mapped[str] = mapped_column(String(16))
