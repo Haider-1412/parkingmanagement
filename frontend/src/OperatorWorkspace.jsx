@@ -18,12 +18,17 @@ const statuses = {
   confirmed: "Confirmed", checked_in: "Checked in", completed: "Completed", cancelled: "Cancelled", no_show: "No-show",
 };
 
+function bookingStatusLabel(booking) {
+  return booking.payment === "pending" ? "Payment pending" : statuses[booking.status];
+}
+
 function showDialog(dialog) {
   if (dialog && !dialog.open) dialog.showModal();
 }
 
 export default function OperatorWorkspace({ facilities, request, onSignOut }) {
   const [processing, setProcessing] = useState(null);
+  const [checkedOutBooking, setCheckedOutBooking] = useState(null);
   const [editing, setEditing] = useState(null);
   const [scanning, setScanning] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -68,13 +73,21 @@ export default function OperatorWorkspace({ facilities, request, onSignOut }) {
     return () => clearInterval(timer);
   }, []);
 
-  const processingVisible = visibleBookings.some((booking) => booking.id === processing);
+  const queuedBooking = visibleBookings.find((booking) => booking.id === processing);
+  const booking = queuedBooking?.status === "completed" ? queuedBooking : checkedOutBooking ?? queuedBooking;
+  const processingVisible = Boolean(booking);
   useEffect(() => {
     if (processing && !processingVisible) {
       setProcessing(null);
       setEditing(null);
     }
   }, [processingVisible, processing]);
+
+  function closeProcessing() {
+    setEditing(null);
+    setCheckedOutBooking(null);
+    setProcessing(null);
+  }
 
   function search(event) {
     event.preventDefault();
@@ -83,8 +96,7 @@ export default function OperatorWorkspace({ facilities, request, onSignOut }) {
       if (value.trim()) query.set(key, value.trim());
     }
     setFilters(query.toString());
-    setEditing(null);
-    setProcessing(null);
+    closeProcessing();
     setError("");
   }
 
@@ -97,17 +109,21 @@ export default function OperatorWorkspace({ facilities, request, onSignOut }) {
     }
     setFilters(next.toString());
     setFormVersion((version) => version + 1);
-    setProcessing(null);
-    setEditing(null);
+    closeProcessing();
     setError("");
   }
 
   function changeStatus(booking, action) {
     run(async () => {
-      await request(path + "/" + booking.id + "/" + action, "POST");
-      setEditing(null);
-      setProcessing(null);
-      setNotice("Booking " + booking.reference + " updated.");
+      const updated = await request(path + "/" + booking.id + "/" + action, "POST");
+      if (action === "check-out") {
+        setCheckedOutBooking(updated);
+        setNotice("Booking " + booking.reference + " checked out.");
+        return;
+      }
+      closeProcessing();
+      setNotice(action === "record-payment" ? "Payment recorded for booking " + booking.reference + "."
+        : "Booking " + booking.reference + " updated.");
     });
   }
 
@@ -127,8 +143,7 @@ export default function OperatorWorkspace({ facilities, request, onSignOut }) {
         starts_at: fields.get("arrival") + ":00+05:00",
         ends_at: fields.get("departure") + ":00+05:00",
       });
-      setEditing(null);
-      setProcessing(null);
+      closeProcessing();
       setNotice("Booking rescheduled.");
     });
   }
@@ -182,8 +197,7 @@ export default function OperatorWorkspace({ facilities, request, onSignOut }) {
         <button type="button" disabled={busy} onClick={(event) => {
           event.currentTarget.form.reset();
           setFilters("");
-          setProcessing(null);
-          setEditing(null);
+          closeProcessing();
           setError("");
           setFormVersion((version) => version + 1);
         }}>Clear</button>
@@ -201,7 +215,6 @@ export default function OperatorWorkspace({ facilities, request, onSignOut }) {
       <span>Booking</span><span>Facility / space</span><span>Vehicle</span><span>Schedule (PKT)</span><span>Status</span><span />
     </div>
     <ul className="operator-bookings">{visibleBookings.map((booking) => {
-      const started = Date.parse(booking.starts_at);
       const deadline = queueDeadline(booking);
       const minutes = Math.ceil((deadline - now) / 60000);
       const urgent = Number.isFinite(deadline) && minutes <= 15;
@@ -214,37 +227,38 @@ export default function OperatorWorkspace({ facilities, request, onSignOut }) {
           <span>{visitTime(booking.starts_at)}<small>to {visitTime(booking.ends_at)} PKT</small>
             {urgent && <small className="queue-deadline">{deadlineLabel} {minutes === 0
               ? "now" : duration.format(minutes, "minute")}</small>}</span>
-          <span className={"status-badge " + booking.status}>{statuses[booking.status]}</span>
+          <span className={"status-badge " + booking.status}>{bookingStatusLabel(booking)}</span>
           <button type="button" aria-expanded={processing === booking.id} disabled={busy} onClick={() => {
             setEditing(null);
             setProcessing(booking.id);
           }}>Process</button>
         </div>
-        {processing === booking.id && <dialog ref={showDialog} className="operator-processing"
-          aria-labelledby={"process-" + booking.id} onClose={() => {
-            setEditing(null);
-            setProcessing(null);
-          }}>
+      </li>;
+    })}</ul></div>}
+    {booking && <dialog ref={showDialog} className="operator-processing"
+          aria-labelledby={"process-" + booking.id} onClose={closeProcessing}
+          onCancel={(event) => { if (busy) event.preventDefault(); }}>
         <div className="dialog-heading">
           <h2 id={"process-" + booking.id}>Reservation {booking.reference}</h2>
-          <form method="dialog"><button type="submit">Close</button></form>
+          <form method="dialog"><button type="submit" disabled={busy}>Close</button></form>
         </div>
         <p>{booking.facility} / Space {booking.spot} / {booking.plate}</p>
         <p>{visitTime(booking.starts_at)} to {visitTime(booking.ends_at)} PKT</p>
-        <p><span className={"status-badge " + booking.status}>{statuses[booking.status]}</span></p>
+        <p><span className={"status-badge " + booking.status}>{bookingStatusLabel(booking)}</span></p>
         {error && <p className="driver-feedback error" role="alert">{error}</p>}
         {booking.checked_in_at && <p>Checked in {visitTime(booking.checked_in_at)} PKT</p>}
         <Receipt booking={booking} />
         <div className="operator-actions">
           {booking.status === "confirmed" && <>
-            <button disabled={busy || now < started || now >= checkInDeadline(booking)} onClick={() => changeStatus(booking, "check-in")}>Check in</button>
+            <button disabled={busy || now < Date.parse(booking.starts_at) || now >= checkInDeadline(booking)} onClick={() => changeStatus(booking, "check-in")}>Check in</button>
             <button disabled={busy} onClick={() => edit(booking)}>Reschedule</button>
             <button disabled={busy} onClick={() => changeStatus(booking, "cancel")}>Cancel booking</button>
           </>}
           {booking.status === "checked_in" && <button disabled={busy} onClick={() => changeStatus(booking, "check-out")}>Check out</button>}
-          {booking.payment === "pending" && <button disabled={busy} onClick={() => changeStatus(booking, "record-payment")}>Mark payment complete</button>}
+          {booking.payment === "pending" && <button className="primary" disabled={busy}
+            onClick={() => changeStatus(booking, "record-payment")}>Record payment</button>}
         </div>
-        {booking.status === "confirmed" && (now < started || now >= checkInDeadline(booking)) &&
+        {booking.status === "confirmed" && (now < Date.parse(booking.starts_at) || now >= checkInDeadline(booking)) &&
           <p>Check-in opens at the scheduled arrival time.</p>}
         {booking.status === "confirmed" && <p>Check-in closes at {visitTime(checkInDeadline(booking))} PKT.</p>}
         {editing?.booking.id === booking.id && <form className="driver-controls operator-edit" onSubmit={save}>
@@ -255,9 +269,7 @@ export default function OperatorWorkspace({ facilities, request, onSignOut }) {
           <button className="primary" disabled={busy || !editing.spots.length}>Save changes</button>
           <button type="button" onClick={() => setEditing(null)}>Close</button>
         </form>}
-        </dialog>}
-      </li>;
-    })}</ul></div>}
+    </dialog>}
     </section>
   </WorkspaceShell>;
 }
