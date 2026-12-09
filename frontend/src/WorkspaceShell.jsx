@@ -27,7 +27,7 @@ export function Brand() {
   </div>;
 }
 
-export function WorkspaceShell({ role, items, page, onNavigate, onSignOut, transitionKey, floatingAction, children }) {
+export function WorkspaceShell({ role, username, items, page, onNavigate, onSignOut, transitionKey, floatingAction, children }) {
   const previewControls = useContext(PreviewControls);
   const content = useRef(null);
   useEffect(() => {
@@ -57,6 +57,7 @@ export function WorkspaceShell({ role, items, page, onNavigate, onSignOut, trans
         <div className="header-content">
           <div className="eyebrow">{role} workspace</div>
           <span className="workspace-timezone">PKT · UTC+5</span>
+          {username && <span className="workspace-username" title={username}>{username}</span>}
           {previewControls || <button type="button" onClick={onSignOut}>Sign out</button>}
         </div>
       </header>

@@ -162,6 +162,7 @@ p + p { margin-top: .4rem; }
 .header-content button { min-height: 2.2rem; padding-block: .25rem; white-space: nowrap; }
 .eyebrow { color: var(--muted); font-size: .68rem; font-weight: 800; letter-spacing: .10em; text-transform: uppercase; }
 .workspace-timezone { color: var(--muted); font-size: .78rem; font-weight: 650; }
+.workspace-username { min-width: 0; max-width: min(13rem, 45vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
 .workspace-content { container: workspace / inline-size; padding-block: clamp(1.5rem, 3vw, 2.25rem) 3.5rem; }
 .page-heading { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 1.45rem; }
 .page-heading h1 { min-width: 0; overflow-wrap: anywhere; }
@@ -235,6 +236,9 @@ p + p { margin-top: .4rem; }
 }
 .auth-panel h1 { margin: 1.25rem 0 1.4rem; }
 .auth-panel form p, .password-field { margin-bottom: 1rem; }
+.auth-username-field { margin-bottom: 1rem; }
+.auth-username-field small { display: block; margin-top: .3rem; color: var(--muted); }
+.username-setup form button { margin: 0 .45rem .4rem 0; }
 .auth-form-content > p { margin-top: 1rem; }
 .auth-switch {
   display: grid;

@@ -255,7 +255,7 @@ export default function DriverWorkspace({ data, request, onSignOut, initialVisit
   }
 
   const showReview = page === "find" && selectedSpot?.available && !confirmed;
-  return <WorkspaceShell role="Driver" items={pages} page={page} onNavigate={navigate}
+  return <WorkspaceShell role="Driver" username={savedUsername ?? access?.username ?? data.username} items={pages} page={page} onNavigate={navigate}
     onSignOut={onSignOut} transitionKey={Boolean(layout)} floatingAction={showReview &&
       <div className="mobile-reservation-action">
         <div><strong>Space {selectedSpot.label}</strong><span>{estimate} estimated</span></div>

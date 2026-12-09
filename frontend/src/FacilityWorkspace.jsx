@@ -252,7 +252,7 @@ function formatTime(value) {
   }).format(new Date(value));
 }
 
-export default function FacilityWorkspace({ initialFacilities, request, onSignOut }) {
+export default function FacilityWorkspace({ initialFacilities, username, request, onSignOut }) {
   const [page, setPage] = useState("home");
   const [facilities, setFacilities] = useState(initialFacilities);
   const [current, setCurrent] = useState(null);
@@ -326,7 +326,7 @@ export default function FacilityWorkspace({ initialFacilities, request, onSignOu
     }
   }
 
-  return <WorkspaceShell role="Facility manager" items={pages} page={page} onNavigate={navigate} onSignOut={onSignOut}>
+  return <WorkspaceShell role="Facility manager" username={username} items={pages} page={page} onNavigate={navigate} onSignOut={onSignOut}>
     <section className="facility-workspace">
       {page === "home" ? <FacilitySales facilities={facilities} request={request} onAddFacility={() => {
         setEditingId(null);

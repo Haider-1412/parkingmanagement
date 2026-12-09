@@ -13,6 +13,15 @@ const OperatorWorkspace = lazy(() => import("./OperatorWorkspace.jsx"));
 const url = import.meta.env.VITE_SUPABASE_URL;
 const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 const auth = url && key ? createClient(url, key).auth : null;
+
+function UsernameField() {
+  return <div className="auth-username-field">
+    <label>Username<input name="username" autoComplete="username" autoCapitalize="none" spellCheck={false}
+      required minLength={3} maxLength={24} pattern="[A-Za-z0-9_]+" aria-describedby="username-format" /></label>
+    <small id="username-format">Use 3 to 24 letters, numbers, or underscores.</small>
+  </div>;
+}
+
 async function api(path, token, signal, method = "GET", body) {
   const timeout = AbortSignal.timeout(20000);
   let response;
@@ -84,7 +93,7 @@ function SignIn() {
       const result = registering
         ? await auth.signUp({
             ...credentials,
-            options: { data: { signup_role: fields.get("role") } },
+            options: { data: { signup_role: fields.get("role"), username: fields.get("username") } },
           })
         : await auth.signInWithPassword(credentials);
       if (result.error) throw result.error;
@@ -116,6 +125,7 @@ function SignIn() {
         <div ref={formContent} className="auth-form-content">
           <h1>{registering ? "Create your account" : "Sign in"}</h1>
           <form onSubmit={submit}>
+            {registering && <UsernameField />}
             <p><label>Email <input type="email" name="email" autoComplete="email" required /></label></p>
             <div className="password-field">
               <label>Password <input type={showPassword ? "text" : "password"} name="password"
@@ -138,10 +148,43 @@ function SignIn() {
   );
 }
 
-function Workspace({ token }) {
+function SetUsername({ request, onSaved, onSignOut, onSkip }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function submit(event) {
+    event.preventDefault();
+    const username = new FormData(event.currentTarget).get("username");
+    setBusy(true);
+    setError("");
+    try {
+      const saved = await request("/api/me/username", "PUT", { username });
+      onSaved(saved.username);
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <main className="workspace-error"><section className="panel username-setup">
+    <h1>Choose a username</h1>
+    <p>{onSkip ? "Your username appears in the workspace header." : "Your signup username is unavailable. Choose another to continue."}</p>
+    <form onSubmit={submit}>
+      <UsernameField />
+      <button className="primary" disabled={busy}>Save username</button>
+      {onSkip && <button type="button" disabled={busy} onClick={onSkip}>Skip for now</button>}
+      <button type="button" disabled={busy} onClick={onSignOut}>Sign out</button>
+    </form>
+    {error && <p role="alert">{error}</p>}
+  </section></main>;
+}
+
+function Workspace({ token, signupUsername }) {
   const [result, setResult] = useState(null);
   const [failure, setFailure] = useState("");
   const [attempt, setAttempt] = useState(0);
+  const [skippedUsername, setSkippedUsername] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -173,8 +216,14 @@ function Workspace({ token }) {
   </main>;
   if (!result) return <ParkingLoader fullPage />;
 
+  if (!result.username && !skippedUsername && ["driver", "facility_manager"].includes(result.role)) {
+    return <SetUsername request={request} onSignOut={onSignOut}
+      onSkip={signupUsername ? undefined : () => setSkippedUsername(true)}
+      onSaved={(username) => setResult((current) => ({ ...current, username,
+        profile: current.profile ? { ...current.profile, username } : current.profile }))} />;
+  }
   if (result.role === "facility_manager") return <FacilityWorkspace
-    initialFacilities={result.facilities} request={request} onSignOut={onSignOut} />;
+    initialFacilities={result.facilities} username={result.username} request={request} onSignOut={onSignOut} />;
   if (result.role === "driver") return <DriverWorkspace data={result} request={request} onSignOut={onSignOut} />;
   if (result.role === "operator") return <OperatorWorkspace
     facilities={result.facilities} request={request} onSignOut={onSignOut} />;
@@ -198,7 +247,7 @@ function App() {
   if (session === undefined) return <ParkingLoader fullPage label="Checking your session…" />;
   return session
     ? <Suspense fallback={<ParkingLoader fullPage />}>
-      <Workspace key={session.user.id} token={session.access_token} />
+      <Workspace key={session.user.id} token={session.access_token} signupUsername={session.user.user_metadata?.username} />
     </Suspense>
     : <SignIn />;
 }

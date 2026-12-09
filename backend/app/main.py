@@ -7,7 +7,7 @@ import httpx
 from fastapi import Depends, FastAPI, HTTPException, Response
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, StringConstraints, ValidationError
 from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError, OperationalError
@@ -32,6 +32,12 @@ from .visits import (
 app = FastAPI(title="Parking Management")
 bearer = HTTPBearer(auto_error=False)
 Database = Annotated[Session, Depends(get_db)]
+
+
+class UsernameInput(BaseModel):
+    username: Annotated[str, StringConstraints(
+        strip_whitespace=True, min_length=3, max_length=24, pattern=r"^[A-Za-z0-9_]+$",
+    )]
 
 
 @app.exception_handler(OperationalError)
@@ -68,12 +74,21 @@ def authenticated_profile(
     identity = UUID(user["id"])
     profile = db.get(Profile, identity)
     if profile is None:
-        requested = (user.get("user_metadata") or {}).get("signup_role")
+        metadata = user.get("user_metadata") or {}
+        requested = metadata.get("signup_role")
         if (user.get("app_metadata") or {}).get("parking_operator_owner"):
             role = "operator"
         else:
             role = "facility_manager" if requested == "facility_manager" else "driver"
-        db.execute(insert(Profile).values(id=identity, role=role).on_conflict_do_nothing())
+        try:
+            username = UsernameInput(username=metadata.get("username")).username
+        except ValidationError:
+            username = None
+        create = insert(Profile).values(id=identity, role=role)
+        created = db.scalar(create.values(username=username).on_conflict_do_nothing().returning(Profile.id))
+        if created is None and username is not None:
+            # A concurrent signup can claim this name before email confirmation.
+            db.execute(create.on_conflict_do_nothing(index_elements=[Profile.id]))
         db.commit()
         profile = db.get(Profile, identity)
     return profile
@@ -112,12 +127,6 @@ def facilities_for(db: Session, owner_id: UUID | None = None, operator_id: UUID 
     ]
 
 
-class UsernameInput(BaseModel):
-    username: Annotated[str, StringConstraints(
-        strip_whitespace=True, min_length=3, max_length=24, pattern=r"^[A-Za-z0-9_]+$",
-    )]
-
-
 @app.get("/api/driver/profile")
 def driver_profile(profile: CurrentProfile, db: Database):
     require_role(profile, "driver")
@@ -127,6 +136,11 @@ def driver_profile(profile: CurrentProfile, db: Database):
 @app.put("/api/driver/profile")
 def update_driver_profile(payload: UsernameInput, profile: CurrentProfile, db: Database):
     require_role(profile, "driver")
+    return update_account_username(payload, profile, db)
+
+
+@app.put("/api/me/username")
+def update_account_username(payload: UsernameInput, profile: CurrentProfile, db: Database):
     profile.username = payload.username
     try:
         db.commit()
@@ -240,7 +254,7 @@ def operator(profile: CurrentProfile, db: Database):
 @app.get("/api/workspace")
 def workspace(profile: CurrentProfile, db: Database):
     load = {"driver": driver, "facility_manager": facility_manager, "operator": operator}[profile.role]
-    return {"role": profile.role, **load(profile, db)}
+    return {"role": profile.role, "username": profile.username, **load(profile, db)}
 
 
 @app.get("/api/operator/dashboard")
