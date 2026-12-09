@@ -69,6 +69,7 @@ def active_no_show_strikes(db, driver_id, now):
     return db.execute(select(Reservation.reference, deadline).where(
         Reservation.driver_id == driver_id,
         Reservation.status.in_(("confirmed", "no_show")),
+        Reservation.strike_waived_at.is_(None),
         deadline > now - NO_SHOW_STRIKE_DURATION,
         deadline <= now,
     ).order_by(deadline, Reservation.reference)).all()

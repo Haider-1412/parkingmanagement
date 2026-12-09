@@ -114,5 +114,6 @@ class Reservation(Base):
     checked_in_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     checked_out_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    strike_waived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     visit_rate: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     charge: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
