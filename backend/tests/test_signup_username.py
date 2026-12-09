@@ -6,6 +6,7 @@ from uuid import uuid4
 
 import httpx
 from fastapi import HTTPException
+from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 
 from app.main import UsernameInput, authenticated_profile, update_account_username
@@ -32,6 +33,17 @@ class TestSignupUsername(unittest.TestCase):
         self.assertEqual(self.provision("New_Driver", "New_Driver").username, "New_Driver")
         self.assertEqual(self.db.scalar.call_args.args[0].compile().params["username"], "New_Driver")
         self.db.execute.assert_not_called()
+
+    def test_username_requires_at_least_one_letter(self):
+        for username in ("123456", "___", "123_456"):
+            with self.subTest(username=username), self.assertRaisesRegex(ValidationError, "at least one letter"):
+                UsernameInput(username=username)
+        self.assertEqual(UsernameInput(username="123_Ab").username, "123_Ab")
+
+    def test_invalid_signup_name_is_not_saved_from_metadata(self):
+        self.db.scalar.return_value = self.account_id
+        self.assertIsNone(self.provision("123456", None).username)
+        self.assertIsNone(self.db.scalar.call_args.args[0].compile().params["username"])
 
     def test_username_collision_still_provisions_account(self):
         self.db.scalar.return_value = None

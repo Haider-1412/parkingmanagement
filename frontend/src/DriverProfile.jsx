@@ -2,6 +2,7 @@ import React from "react";
 import ParkingLoader from "./ParkingLoader.jsx";
 import { visitTime } from "./VisitDetails.jsx";
 import { PageHeading } from "./WorkspaceShell.jsx";
+import { usernameHint, usernamePattern } from "./username.js";
 
 export default function DriverProfile({ username, access, strikes, resumesAt, busy, onSave }) {
   return <>
@@ -19,12 +20,12 @@ export default function DriverProfile({ username, access, strikes, resumesAt, bu
           }}>
             <label>Username
               <input key={username} name="username" autoComplete="username" defaultValue={username || ""}
-                required minLength={3} maxLength={24} pattern="[A-Za-z0-9_]+" disabled={busy}
+                required minLength={3} maxLength={24} pattern={usernamePattern} disabled={busy}
                 aria-describedby="username-format" />
             </label>
             <button className="primary" disabled={busy}>Save username</button>
           </form>
-          <p id="username-format">Use 3 to 24 letters, numbers, or underscores. Usernames are unique.</p>
+          <p id="username-format">{usernameHint} Usernames are unique.</p>
         </div>
       </details>
       <section className="panel driver-strikes">

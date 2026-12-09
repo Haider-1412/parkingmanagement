@@ -5,6 +5,7 @@ import Dropdown from "./Dropdown.jsx";
 import ParkingLoader from "./ParkingLoader.jsx";
 import DriverWorkspace from "./DriverWorkspace.jsx";
 import { Brand } from "./WorkspaceShell.jsx";
+import { usernameHint, usernamePattern } from "./username.js";
 import "./app.css";
 
 const FacilityWorkspace = lazy(() => import("./FacilityWorkspace.jsx"));
@@ -17,8 +18,8 @@ const auth = url && key ? createClient(url, key).auth : null;
 function UsernameField() {
   return <div className="auth-username-field">
     <label>Username<input name="username" autoComplete="username" autoCapitalize="none" spellCheck={false}
-      required minLength={3} maxLength={24} pattern="[A-Za-z0-9_]+" aria-describedby="username-format" /></label>
-    <small id="username-format">Use 3 to 24 letters, numbers, or underscores.</small>
+      required minLength={3} maxLength={24} pattern={usernamePattern} aria-describedby="username-format" /></label>
+    <small id="username-format">{usernameHint}</small>
   </div>;
 }
 

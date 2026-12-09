@@ -7,7 +7,7 @@ import httpx
 from fastapi import Depends, FastAPI, HTTPException, Response
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, StringConstraints, ValidationError
+from pydantic import BaseModel, StringConstraints, ValidationError, field_validator
 from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError, OperationalError
@@ -38,6 +38,13 @@ class UsernameInput(BaseModel):
     username: Annotated[str, StringConstraints(
         strip_whitespace=True, min_length=3, max_length=24, pattern=r"^[A-Za-z0-9_]+$",
     )]
+
+    @field_validator("username")
+    @classmethod
+    def require_letter(cls, username: str) -> str:
+        if not any(character.isalpha() for character in username):
+            raise ValueError("Username must include at least one letter")
+        return username
 
 
 @app.exception_handler(OperationalError)
