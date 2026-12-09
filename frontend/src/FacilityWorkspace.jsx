@@ -21,6 +21,9 @@ const spotTool = "spot";
 const cellKey = (cell) => cell.grid_row + ":" + cell.grid_column;
 
 function FacilityForm({ facility = emptyFacility, busy, onSave }) {
+  const [schedule, setSchedule] = useState(facility.opens_at || facility.closes_at ? "specific" : "always");
+  const alwaysOpen = schedule === "always";
+
   function submit(event) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -28,8 +31,8 @@ function FacilityForm({ facility = emptyFacility, busy, onSave }) {
       name: form.get("name"),
       address: form.get("address"),
       hourly_rate: form.get("hourly_rate"),
-      opens_at: form.get("opens_at") || null,
-      closes_at: form.get("closes_at") || null,
+      opens_at: alwaysOpen ? null : form.get("opens_at"),
+      closes_at: alwaysOpen ? null : form.get("closes_at"),
     });
   }
 
@@ -38,11 +41,16 @@ function FacilityForm({ facility = emptyFacility, busy, onSave }) {
     <label>Address<input name="address" defaultValue={facility.address} required maxLength={250} /></label>
     <label>Hourly rate (PKR)<input name="hourly_rate" type="number" min="0" step=".01"
       defaultValue={facility.hourly_rate} required /></label>
-    <fieldset>
-      <legend>Hours (PKT)</legend>
-      <label>Opens<input name="opens_at" type="time" defaultValue={facility.opens_at?.slice(0, 5)} /></label>
-      <label>Closes<input name="closes_at" type="time" defaultValue={facility.closes_at?.slice(0, 5)} /></label>
-      <small>Leave both blank for 24-hour access.</small>
+    <fieldset disabled={busy}>
+      <legend>Operating hours</legend>
+      <Dropdown label="Schedule" value={schedule} onChange={setSchedule} options={[
+        { value: "always", label: "Open 24 hours" },
+        { value: "specific", label: "Specific hours" },
+      ]} />
+      <label hidden={alwaysOpen}>Opens (PKT)<input name="opens_at" type="time" disabled={alwaysOpen}
+        defaultValue={facility.opens_at?.slice(0, 5)} required /></label>
+      <label hidden={alwaysOpen}>Closes (PKT)<input name="closes_at" type="time" disabled={alwaysOpen}
+        defaultValue={facility.closes_at?.slice(0, 5)} required /></label>
     </fieldset>
     <button className="primary" disabled={busy}>{facility.id ? "Save details" : "Register facility"}</button>
   </form>;

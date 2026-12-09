@@ -59,8 +59,8 @@
 .editor-properties .closure-form > label { flex: none; }
 .report-range { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto; align-items: start; max-width: 42rem; }
 .report-range button { margin-top: calc(.75rem * 1.5 + .35rem); }
-.facility-form fieldset { display: flex; flex-wrap: wrap; gap: .5rem; border: 0; padding: 0; margin: 0; min-width: 0; }
-.facility-form fieldset small { flex-basis: 100%; color: var(--muted); }
+.facility-form fieldset { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; border: 0; padding: 0; margin: 0; min-width: 0; }
+.facility-form fieldset label[hidden] { display: none; }
 .facility-list { padding: 0; list-style: none; }
 .facility-list li { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; padding: .55rem 0; border-top: 1px solid var(--line); }
 .facility-list li > span, .facility-identity > div { min-width: 0; overflow-wrap: anywhere; }
