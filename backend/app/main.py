@@ -31,7 +31,7 @@ from .visits import (
     report_for, reschedule, visit_action,
 )
 
-app = FastAPI(title="Parking Management")
+app = FastAPI(title="Stasio")
 bearer = HTTPBearer(auto_error=False)
 Database = Annotated[Session, Depends(get_db)]
 

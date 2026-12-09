@@ -22,8 +22,8 @@ export function WorkspaceIcon({ name }) {
 }
 
 export function Brand() {
-  return <div className="brand"><span className="brand-mark" aria-hidden="true">P</span>
-    <span className="brand-name">Parking Management</span>
+  return <div className="brand"><span className="brand-mark" aria-hidden="true">S</span>
+    <span className="brand-name">Stasio</span>
   </div>;
 }
 

@@ -1,4 +1,4 @@
-# Parking Management
+# Stasio
 
 Step 1 provides sign-in, driver and facility-manager registration, role-specific landing pages, and the initial database schema. Facility onboarding and the layout editor start in Step 2.
 
