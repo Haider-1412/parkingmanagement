@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import BookingQrCode from "./BookingQrCode.jsx";
 import Dropdown from "./Dropdown.jsx";
 import DriverBookingCard from "./DriverBookingCard.jsx";
 import DriverProfile from "./DriverProfile.jsx";
@@ -272,6 +273,7 @@ export default function DriverWorkspace({ data, request, onSignOut, initialVisit
         <span className="driver-popup-icon" aria-hidden="true">{popup.booking ? "✓" : "!"}</span>
         <h2 id="driver-popup-title">{popup.booking ? "Booking confirmed" : "Action needed"}</h2>
         <p id="driver-popup-detail">{popup.booking ? "Booking reference " + popup.booking.reference : popup.text}</p>
+        {popup.booking && <BookingQrCode reference={popup.booking.reference} />}
         <button type="button" className="primary" onClick={closePopup}>
           {popup.booking ? "View booking" : "OK"}
         </button>
@@ -308,6 +310,7 @@ export default function DriverWorkspace({ data, request, onSignOut, initialVisit
           <section className="panel reservation-panel">{confirmed ? <>
             <h2 ref={confirmationHeading} tabIndex={-1}>Booking confirmed</h2>
             <p className="booking-reference">Booking reference <strong>{confirmed.reference}</strong></p>
+            {!popup?.booking && <BookingQrCode reference={confirmed.reference} />}
             <button className="primary" type="button" onClick={viewBooking}>View booking</button>
           </> : <>
             <h2 ref={reservationHeading} tabIndex={-1}>Your reservation</h2>

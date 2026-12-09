@@ -44,6 +44,13 @@
 .reservation-total strong { font-size: 1.5rem; letter-spacing: -.04em; }
 .reservation-panel button { width: 100%; }
 .reservation-panel .booking-reference { margin-block: .55rem 1rem; }
+.booking-qr {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: .75rem auto 1rem;
+  image-rendering: pixelated;
+}
 .reservation-panel h2 { scroll-margin-top: .85rem; }
 .mobile-reservation-action { display: none; }
 .driver-popup {

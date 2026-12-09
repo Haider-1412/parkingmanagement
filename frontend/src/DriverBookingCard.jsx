@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from "react";
+import BookingQrCode from "./BookingQrCode.jsx";
 import { bookingSchedule, Receipt } from "./VisitDetails.jsx";
 
 const statusLabels = {
@@ -69,6 +70,7 @@ export default function DriverBookingCard({ booking, initiallyExpanded, busy, ca
           <div><dt>Booking reference</dt><dd>{booking.reference}</dd></div>
           <div><dt>Vehicle</dt><dd>{booking.plate}</dd></div>
         </dl>
+        {expanded && booking.status === "confirmed" && <BookingQrCode reference={booking.reference} />}
         <Receipt booking={booking} />
       </div>
       {confirming && canCancel && <div className="booking-card-confirmation" id={confirmationId}>
