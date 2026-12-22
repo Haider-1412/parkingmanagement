@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import ArrivalInput, { earliestArrival } from "./ArrivalInput.jsx";
 import BookingQrCode from "./BookingQrCode.jsx";
 import Dropdown from "./Dropdown.jsx";
 import DriverBookingCard from "./DriverBookingCard.jsx";
@@ -72,7 +73,7 @@ export default function DriverWorkspace({ data, request, onSignOut, initialVisit
   const [openedBookingId, setOpenedBookingId] = useState(null);
   const [facilityId, setFacilityId] = useState(facilities[0]?.id || "");
   const [vehicleId, setVehicleId] = useState(vehicles[0]?.id || "");
-  const [arrival, setArrival] = useState(initialVisit?.arrival || "");
+  const [arrival, setArrival] = useState(initialVisit?.arrival ?? null);
   const [departure, setDeparture] = useState(initialVisit?.departure || "");
   const [layout, setLayout] = useState(null);
   const [mapNeedsRefresh, setMapNeedsRefresh] = useState(false);
@@ -84,7 +85,6 @@ export default function DriverWorkspace({ data, request, onSignOut, initialVisit
   const [confirmed, setConfirmed] = useState(null);
   const pending = useRef(false);
   const dialog = useRef(null);
-  const arrivalField = useRef(null);
   const departureField = useRef(null);
   const reservationHeading = useRef(null);
   const reservationError = useRef(null);
@@ -103,7 +103,7 @@ export default function DriverWorkspace({ data, request, onSignOut, initialVisit
   const strikes = access?.strikes.filter((strike) => Date.parse(strike.expires_at) > now) || [];
   const nextExpiry = strikes[0]?.expires_at;
   const resumesAt = strikes[strikes.length - access?.strike_limit]?.expires_at;
-  const visit = { starts_at: arrival + ":00+05:00", ends_at: departure + ":00+05:00" };
+  const visit = { starts_at: (arrival ?? earliestArrival()) + ":00+05:00", ends_at: departure + ":00+05:00" };
   const facility = facilities.find((item) => item.id === facilityId);
   const selectedSpot = layout?.spots.find((spot) => spot.id === selected);
   const duration = (Date.parse(visit.ends_at) - Date.parse(visit.starts_at)) / 3600000;
@@ -124,7 +124,6 @@ export default function DriverWorkspace({ data, request, onSignOut, initialVisit
       bookingsHeading.current?.focus();
       focusBookings.current = false;
     }
-    if (failure?.target === "arrival") arrivalField.current?.focus();
     if (failure?.target === "departure") departureField.current?.focus();
     if (failure?.target === "reservation") reservationError.current?.focus();
   }, [busy, confirmed, failure, page, popup]);
@@ -174,19 +173,34 @@ export default function DriverWorkspace({ data, request, onSignOut, initialVisit
     }
   }
 
-  async function search() {
-    const result = await request(api + "/facilities/" + facilityId + "/availability", "POST", visit);
+  async function search(bookingWindow = visit) {
+    const result = await request(api + "/facilities/" + facilityId + "/availability", "POST", bookingWindow);
     setLayout(result);
     setMapNeedsRefresh(false);
     setSelected(null);
   }
 
+  function updateExpiredArrival(rejectedByServer = false) {
+    if (!rejectedByServer && Date.parse(visit.starts_at) > Date.now()) return false;
+    resetMap();
+    setArrival(null);
+    setMessage("Arrival was moved forward. Review your times and search for spaces again.");
+    return true;
+  }
+
   function submitSearch(event) {
     event.preventDefault();
     if (!facility) return;
-    if (!(duration > 0)) return showFailure("Departure must be later than arrival.", "departure");
-    if (Date.parse(visit.starts_at) <= Date.now()) return showFailure("Choose an arrival time in the future.", "arrival");
-    perform(search, "search");
+    const minimum = earliestArrival();
+    const nextArrival = arrival && arrival >= minimum ? arrival : minimum;
+    const searchVisit = { ...visit, starts_at: nextArrival + ":00+05:00" };
+    if (!(Date.parse(searchVisit.ends_at) > Date.parse(searchVisit.starts_at))) {
+      return showFailure("Departure must be later than arrival.", "departure");
+    }
+    perform(async () => {
+      await search(searchVisit);
+      setArrival(nextArrival);
+    }, "search");
   }
 
   function addVehicle(event) {
@@ -214,6 +228,7 @@ export default function DriverWorkspace({ data, request, onSignOut, initialVisit
 
   function book() {
     if (confirmed || mapNeedsRefresh || !selectedSpot?.available || !vehicleId || resumesAt) return;
+    if (updateExpiredArrival()) return;
     perform(async () => {
       try {
         const booking = await request(api + "/bookings", "POST", {
@@ -223,6 +238,10 @@ export default function DriverWorkspace({ data, request, onSignOut, initialVisit
         setConfirmed(booking);
         if (mobileViewport()) setPopup({ booking });
       } catch (error) {
+        if (error.status === 422 && error.message === "Choose an arrival time in the future") {
+          updateExpiredArrival(true);
+          return;
+        }
         if (error.code === "space_taken" || error.code === "space_unavailable" || error.status === 409) {
           setSelected(null);
           const status = error.code === "space_taken" ? "reserved" : "unavailable";
@@ -319,7 +338,9 @@ export default function DriverWorkspace({ data, request, onSignOut, initialVisit
               : !layout.spots.some((spot) => spot.available) && <p role="status">No spaces are available for this time.</p>}
             {mapNeedsRefresh && <div className="driver-feedback error">
               <p role="status">Could not refresh availability. Refresh the map to choose another space.</p>
-              <button type="button" disabled={busy} onClick={() => perform(search, "reservation")}>Refresh map</button>
+              <button type="button" disabled={busy} onClick={() => {
+                if (!updateExpiredArrival()) perform(search, "reservation");
+              }}>Refresh map</button>
             </div>}
             {!!(layout.spots.length || layout.buildings.length) &&
               <AvailabilityMap layout={layout} selected={selected} onSelect={(id) => {
@@ -363,12 +384,7 @@ export default function DriverWorkspace({ data, request, onSignOut, initialVisit
               <div className="search-rate"><span>Hourly rate</span>
                 <output>{facility ? price.format(facility.hourly_rate) + " / hour" : "—"}</output>
               </div>
-              <label>Arrival · PKT<input ref={arrivalField} type="datetime-local" value={arrival} required disabled={busy}
-                aria-invalid={failure?.target === "arrival" || undefined}
-                aria-describedby={failure?.target === "arrival" ? "arrival-error" : undefined}
-                onChange={(event) => setArrival(event.target.value)} />
-                {failure?.target === "arrival" && <span className="field-error" id="arrival-error">{failure.text}</span>}
-              </label>
+              <label>Arrival · PKT<ArrivalInput value={arrival} onValueChange={setArrival} disabled={busy} /></label>
               <label>Departure · PKT<input ref={departureField} type="datetime-local" value={departure} required disabled={busy}
                 aria-invalid={failure?.target === "departure" || undefined}
                 aria-describedby={failure?.target === "departure" ? "departure-error" : undefined}
