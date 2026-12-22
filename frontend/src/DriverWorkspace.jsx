@@ -3,6 +3,7 @@ import BookingQrCode from "./BookingQrCode.jsx";
 import Dropdown from "./Dropdown.jsx";
 import DriverBookingCard from "./DriverBookingCard.jsx";
 import DriverProfile from "./DriverProfile.jsx";
+import FacilitySearch from "./FacilitySearch.jsx";
 import { visitTime } from "./VisitDetails.jsx";
 import { PageHeading, WorkspaceIcon, WorkspaceShell } from "./WorkspaceShell.jsx";
 import { useLiveData } from "./useLiveData.js";
@@ -182,6 +183,7 @@ export default function DriverWorkspace({ data, request, onSignOut, initialVisit
 
   function submitSearch(event) {
     event.preventDefault();
+    if (!facility) return;
     if (!(duration > 0)) return showFailure("Departure must be later than arrival.", "departure");
     if (Date.parse(visit.starts_at) <= Date.now()) return showFailure("Choose an arrival time in the future.", "arrival");
     perform(search, "search");
@@ -353,13 +355,14 @@ export default function DriverWorkspace({ data, request, onSignOut, initialVisit
         </div>
       </> : <>
         <PageHeading title="Find your next parking space" />
-        {facility ? <div className="split-rails search-rails">
+        {facilities.length ? <div className="split-rails search-rails">
           <section className="panel">
             <h2>Plan your visit</h2>
             <form className="search-form" onSubmit={submitSearch} onChange={() => setFailure(null)}>
-              <Dropdown label="Parking facility" value={facilityId} onChange={setFacilityId} disabled={busy}
-                options={facilities.map((item) => ({ value: item.id, label: item.name }))} />
-              <div className="search-rate"><span>Hourly rate</span><output>{price.format(facility.hourly_rate)} / hour</output></div>
+              <FacilitySearch facilities={facilities} facility={facility} onChange={setFacilityId} disabled={busy} />
+              <div className="search-rate"><span>Hourly rate</span>
+                <output>{facility ? price.format(facility.hourly_rate) + " / hour" : "—"}</output>
+              </div>
               <label>Arrival · PKT<input ref={arrivalField} type="datetime-local" value={arrival} required disabled={busy}
                 aria-invalid={failure?.target === "arrival" || undefined}
                 aria-describedby={failure?.target === "arrival" ? "arrival-error" : undefined}
@@ -374,10 +377,10 @@ export default function DriverWorkspace({ data, request, onSignOut, initialVisit
               </label>
               {failure?.target === "search" && !failure.mobile &&
                 <p className="driver-feedback error search-error" role="alert">{failure.text}</p>}
-              <button className="primary" disabled={busy}>{busy ? "Checking availability…" : "Search available spaces →"}</button>
+              <button className="primary" disabled={busy || !facility}>{busy ? "Checking availability…" : "Search available spaces →"}</button>
             </form>
           </section>
-          <section className="panel hover-card facility-feature">
+          {facility && <section className="panel hover-card facility-feature">
             <h2>Selected facility</h2>
             <div className="facility-banner" key={facility.id}>
               <span className="facility-pin"><WorkspaceIcon name="find" /></span>
@@ -389,7 +392,7 @@ export default function DriverWorkspace({ data, request, onSignOut, initialVisit
                 ? facility.opens_at.slice(0, 5) + " - " + facility.closes_at.slice(0, 5) + " PKT"
                 : "24 hours"}</dd></div>
             </dl>
-          </section>
+          </section>}
         </div> : <div className="panel"><h2>No facilities available yet</h2>
           <p>Facilities will appear here once a manager registers them.</p></div>}
       </>)}

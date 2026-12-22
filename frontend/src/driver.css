@@ -13,6 +13,9 @@
 .search-form > button { grid-column: 1 / -1; justify-self: start; margin-top: .35rem; }
 .search-error { grid-column: 1 / -1; margin: 0; }
 .search-rate output { background: var(--surface); }
+.facility-search input { width: 100%; min-width: 0; }
+.facility-search .dropdown-options small { display: block; color: var(--muted); font-weight: 400; }
+.facility-search .facility-search-empty { padding: .55rem .8rem; color: var(--muted); }
 .facility-banner {
   display: flex;
   flex-direction: column;
